@@ -71,6 +71,7 @@ async def generate_audio(
     
     translated_lines = []
     original_lines = []
+    translation_pairs = []  # Store (original, translated) pairs
     
     if target_lang != "none":
         translator = GoogleTranslator(source='auto', target=target_lang)
@@ -81,9 +82,11 @@ async def generate_audio(
             try:
                 trans_text = translator.translate(line)
                 translated_lines.append(trans_text)
+                translation_pairs.append({"original": line.strip(), "translated": trans_text})
             except Exception as e:
                 print(f"Translation failed for '{line}': {e}")
                 translated_lines.append(line)
+                translation_pairs.append({"original": line.strip(), "translated": line.strip()})
     else:
         translated_lines = lines
 
@@ -147,11 +150,16 @@ async def generate_audio(
         # Combine all audio parts
         final_audio = combine_audio_files(audio_parts)
         
-        # Return as streaming response
+        # Return as streaming response with translation info in headers
+        headers = {
+            "Content-Disposition": "attachment; filename=generated.mp3",
+            "X-Translation-Result": "\n".join([p["translated"] for p in translation_pairs]) if translation_pairs else ""
+        }
+        
         return StreamingResponse(
             io.BytesIO(final_audio), 
             media_type="audio/mpeg", 
-            headers={"Content-Disposition": "attachment; filename=generated.mp3"}
+            headers=headers
         )
     except Exception as e:
         import traceback

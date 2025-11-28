@@ -82,6 +82,11 @@ textarea:focus {
     border-color: var(--primary-color);
 }
 
+textarea[readonly] {
+    background-color: var(--bg-color);
+    cursor: default;
+}
+
 .settings {
     display: flex;
     gap: 16px;
@@ -114,6 +119,7 @@ select {
     align-items: center;
     gap: 8px;
     margin-top: 8px;
+    margin-bottom: 16px;
 }
 
 .checkbox-container label {

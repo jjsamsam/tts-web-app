@@ -8,6 +8,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnText = generateBtn.querySelector('.btn-text');
     const loader = generateBtn.querySelector('.loader');
     const loopCheckbox = document.getElementById('loop-checkbox');
+    const translationResultCard = document.getElementById('translation-result-card');
+    const translationResult = document.getElementById('translation-result');
 
     // Update loop attribute when checkbox changes
     loopCheckbox.addEventListener('change', () => {
@@ -26,6 +28,7 @@ document.addEventListener('DOMContentLoaded', () => {
         btnText.style.display = 'none';
         loader.style.display = 'block';
         resultArea.classList.add('hidden');
+        translationResultCard.style.display = 'none';
 
         try {
             const formData = new FormData();
@@ -40,6 +43,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
             if (!response.ok) {
                 throw new Error('Generation failed');
+            }
+
+            // Extract translation result from headers
+            const translationText = response.headers.get('X-Translation-Result');
+            if (translationText && translationText.trim()) {
+                translationResult.value = translationText;
+                translationResultCard.style.display = 'block';
             }
 
             const blob = await response.blob();
