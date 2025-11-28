@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Auto Lang TTS</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+
+<body>
+    <div class="container">
+        <header>
+            <h1>Auto Lang TTS</h1>
+            <p>Multi-language TTS Generator</p>
+        </header>
+
+        <main>
+            <div class="card">
+                <label for="text-input">Enter Text (One sentence per line)</label>
+                <textarea id="text-input"
+                    placeholder="거기에 갔더니 벌써 문을 닫았지 뭐야.&#10;When I got there, it was already closed."></textarea>
+            </div>
+
+            <div class="settings">
+                <div class="setting-item">
+                    <label for="lang-select">Target Language (Translate)</label>
+                    <div class="select-wrapper">
+                        <select id="lang-select">
+                            <option value="none">None (Original Text)</option>
+                            <option value="en">English</option>
+                            <option value="sv">Swedish</option>
+                            <option value="it">Italian</option>
+                            <option value="no">Norwegian</option>
+                            <option value="es">Spanish</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="setting-item">
+                    <label for="voice-select">Voice / Accent</label>
+                    <div class="select-wrapper">
+                        <select id="voice-select">
+                            <option value="com">Default (US)</option>
+                            <option value="co.uk">UK</option>
+                            <option value="com.au">Australia</option>
+                            <option value="co.in">India</option>
+                            <option value="ca">Canada</option>
+                            <option value="co.kr">Korea</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div class="checkbox-container">
+                <label>
+                    <input type="checkbox" id="loop-checkbox">
+                    Loop playback
+                </label>
+            </div>
+
+            <button id="generate-btn">
+                <span class="btn-text">Generate Audio</span>
+                <div class="loader" style="display: none;"></div>
+            </button>
+
+            <div id="result-area" class="hidden">
+                <audio id="audio-player" controls></audio>
+                <a id="download-link" href="#" download="generated.mp3" class="secondary-btn">Download MP3</a>
+            </div>
+        </main>
+    </div>
+    <script src="script.js"></script>
+</body>
+
+</html>
