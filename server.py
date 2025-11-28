@@ -1,86 +1,58 @@
 import io
 import os
-import shutil
+import time
 from typing import Optional
 
 from fastapi import FastAPI, Form
-from fastapi.responses import StreamingResponse, FileResponse
+from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from gtts import gTTS
 from langdetect import detect, DetectorFactory
-from pydub import AudioSegment
-import imageio_ffmpeg
-
-# ==== ffmpeg setup (same as tts.py) ====
-ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
-ffmpeg_dir = os.path.dirname(ffmpeg_exe)
-os.environ["PATH"] = ffmpeg_dir + os.pathsep + os.environ.get("PATH", "")
-AudioSegment.converter = ffmpeg_exe
-ffprobe_exe = shutil.which("ffprobe") or os.path.join(ffmpeg_dir, "ffprobe.exe")
-AudioSegment.ffprobe = ffprobe_exe if (ffprobe_exe and os.path.exists(ffprobe_exe)) else None
 
 # ==== Constants & Config ====
 DetectorFactory.seed = 0
-LONG_SILENCE_MS = 1500
-SHORT_SILENCE_MS = 800
 
 app = FastAPI()
 
-# ==== Core Logic (Ported from tts.py) ====
+# ==== Core Logic ====
 
 def detect_lang_for_tts(text: str) -> str:
     try:
         code = detect(text)
     except Exception:
         return "en"
-    if code in ("ko", "en", "sv", "no"):
+    if code in ("ko", "en", "sv", "no", "it", "es"):
         return code
     if code in ("nb", "nn"):
         return "no"
     return "en"
 
-def create_audio_segment(text: str, tts_lang: str, tld: str = "com") -> AudioSegment:
+def create_audio_bytes(text: str, tts_lang: str, tld: str = "com") -> bytes:
+    """Generate TTS audio and return as bytes"""
     tts = gTTS(text=text, lang=tts_lang, tld=tld)
     fp = io.BytesIO()
     tts.write_to_fp(fp)
     fp.seek(0)
-    return AudioSegment.from_file(fp, format="mp3")
+    return fp.read()
 
-def build_audio_from_lines(lines, tld: str = "com", force_lang: Optional[str] = None):
-    final_audio = AudioSegment.silent(duration=0)
-    silence_long = AudioSegment.silent(duration=LONG_SILENCE_MS)
-    silence_short = AudioSegment.silent(duration=SHORT_SILENCE_MS)
+def create_silence_mp3(duration_ms: int) -> bytes:
+    """Create a silent MP3 segment"""
+    # Simple approach: create very short silence using gTTS with a space
+    # For production, you might want to use actual silent MP3 files
+    tts = gTTS(text=" ", lang="en")
+    fp = io.BytesIO()
+    tts.write_to_fp(fp)
+    fp.seek(0)
+    return fp.read()
 
-    first_block = True
-
-    for raw in lines:
-        text = raw.strip()
-        if not text:
-            continue
-
-        if force_lang:
-            lang_code = force_lang
-        else:
-            lang_code = detect_lang_for_tts(text)
-
-        if not first_block:
-            final_audio += silence_long
-
-        try:
-            seg = create_audio_segment(text, lang_code, tld=tld)
-        except Exception:
-            # Fallback to English if TTS fails for specific lang
-            seg = create_audio_segment(text, "en", tld=tld)
-        
-        # Logic: Korean once, others 3 times
-        if lang_code == "ko":
-            final_audio += seg
-        else:
-            final_audio += seg + silence_short + seg + silence_short + seg
-
-        first_block = False
-
-    return final_audio
+def combine_audio_files(audio_list: list) -> bytes:
+    """Combine multiple audio byte arrays into one"""
+    # Simple concatenation - works for MP3 files
+    combined = io.BytesIO()
+    for audio_bytes in audio_list:
+        combined.write(audio_bytes)
+    combined.seek(0)
+    return combined.read()
 
 # ==== API Endpoints ====
 
@@ -88,7 +60,7 @@ def build_audio_from_lines(lines, tld: str = "com", force_lang: Optional[str] = 
 async def generate_audio(
     text: str = Form(...), 
     tld: str = Form("com"),
-    target_lang: str = Form("none")  # "none" means no translation
+    target_lang: str = Form("none")
 ):
     lines = text.splitlines()
     if not any(line.strip() for line in lines):
@@ -107,54 +79,80 @@ async def generate_audio(
                 continue
             original_lines.append(line.strip())
             try:
-                # Translate
                 trans_text = translator.translate(line)
                 translated_lines.append(trans_text)
             except Exception as e:
                 print(f"Translation failed for '{line}': {e}")
-                translated_lines.append(line) # Fallback to original
+                translated_lines.append(line)
     else:
         translated_lines = lines
 
     try:
-        # Build audio with both Korean and translated text
+        audio_parts = []
+        
         if target_lang != "none" and original_lines:
             # Create audio with Korean first, then translation
-            final_audio = AudioSegment.silent(duration=0)
-            silence_long = AudioSegment.silent(duration=LONG_SILENCE_MS)
-            silence_short = AudioSegment.silent(duration=SHORT_SILENCE_MS)
-            
             for idx, (korean, translated) in enumerate(zip(original_lines, translated_lines)):
-                if idx > 0:
-                    final_audio += silence_long
-                
                 # Korean audio (once)
                 try:
-                    korean_seg = create_audio_segment(korean, "ko", tld=tld)
-                    final_audio += korean_seg
+                    korean_audio = create_audio_bytes(korean, "ko", tld=tld)
+                    audio_parts.append(korean_audio)
                 except Exception as e:
                     print(f"Failed to create Korean audio for '{korean}': {e}")
                 
-                # Short pause between Korean and translation
-                final_audio += silence_short
+                # Small delay between Korean and translation
+                time.sleep(0.5)
                 
                 # Translated audio (3 times for practice)
                 try:
-                    trans_seg = create_audio_segment(translated, target_lang, tld=tld)
-                    final_audio += trans_seg + silence_short + trans_seg + silence_short + trans_seg
+                    trans_audio = create_audio_bytes(translated, target_lang, tld=tld)
+                    audio_parts.append(trans_audio)
+                    time.sleep(0.3)
+                    audio_parts.append(trans_audio)
+                    time.sleep(0.3)
+                    audio_parts.append(trans_audio)
                 except Exception as e:
                     print(f"Failed to create translated audio for '{translated}': {e}")
+                
+                # Pause between sentences
+                if idx < len(original_lines) - 1:
+                    time.sleep(0.8)
         else:
-            # No translation, use original logic
-            force_lang = target_lang if target_lang != "none" else None
-            final_audio = build_audio_from_lines(translated_lines, tld=tld, force_lang=force_lang)
+            # No translation - generate audio for each line
+            for idx, line in enumerate(translated_lines):
+                line_text = line.strip()
+                if not line_text:
+                    continue
+                
+                lang_code = target_lang if target_lang != "none" else detect_lang_for_tts(line_text)
+                
+                try:
+                    audio = create_audio_bytes(line_text, lang_code, tld=tld)
+                    
+                    if lang_code == "ko":
+                        audio_parts.append(audio)
+                    else:
+                        # Repeat 3 times for non-Korean
+                        audio_parts.append(audio)
+                        time.sleep(0.3)
+                        audio_parts.append(audio)
+                        time.sleep(0.3)
+                        audio_parts.append(audio)
+                except Exception as e:
+                    print(f"Failed to create audio for '{line_text}': {e}")
+                
+                if idx < len(translated_lines) - 1:
+                    time.sleep(0.8)
         
-        # Export to memory
-        out_fp = io.BytesIO()
-        final_audio.export(out_fp, format="mp3")
-        out_fp.seek(0)
+        # Combine all audio parts
+        final_audio = combine_audio_files(audio_parts)
         
-        return StreamingResponse(out_fp, media_type="audio/mpeg", headers={"Content-Disposition": "attachment; filename=generated.mp3"})
+        # Return as streaming response
+        return StreamingResponse(
+            io.BytesIO(final_audio), 
+            media_type="audio/mpeg", 
+            headers={"Content-Disposition": "attachment; filename=generated.mp3"}
+        )
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -165,5 +163,4 @@ app.mount("/", StaticFiles(directory="static", html=True), name="static")
 
 if __name__ == "__main__":
     import uvicorn
-    # Listen on all interfaces so mobile devices can connect
     uvicorn.run(app, host="0.0.0.0", port=8000)
